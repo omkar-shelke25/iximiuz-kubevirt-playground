@@ -6,10 +6,10 @@
 #   packer build .
 #   MEMORY=1Gi vm-image deploy output-ubuntu/ubuntu-custom.qcow2
 #
-# There is no /dev/kvm in a playground, so QEMU uses software emulation
-# (accelerator = "tcg"). Expect 10 to 20 minutes for this build, and a few
-# minutes for each boot of the VM. Start with the CirrOS template to see the
-# workflow in minutes.
+# No accelerator is set, so Packer uses KVM when /dev/kvm is available (nested
+# virtualization is on) and software emulation otherwise. With emulation, expect
+# 10 to 20 minutes for this build, and a few minutes for each boot of the VM.
+# Start with the CirrOS template to see the workflow in minutes.
 
 packer {
   required_plugins {
@@ -30,7 +30,6 @@ source "qemu" "ubuntu" {
   vm_name          = "ubuntu-custom.qcow2"
   format           = "qcow2"
 
-  accelerator    = "tcg"
   headless       = true
   cpus           = 2
   memory         = 1536

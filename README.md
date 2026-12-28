@@ -28,9 +28,11 @@ The layout matches the official iximiuz `k3s` playground: one dev machine with D
     │   ├── vm-vnc                    # VM screen in the browser: virtctl vnc + websockify + noVNC
     │   └── index.html                # noVNC landing page with autoconnect
     ├── kubevirt/
-    │   ├── 20-kubevirt-cr.yaml       # KubeVirt CR: emulation on, 1 replica
+    │   ├── 20-kubevirt-cr.yaml       # KubeVirt CR: 1 replica, emulation set at boot
     │   ├── 40-cdi-cr.yaml            # CDI CR: infra pinned to the K3s server
     │   ├── preload-images.sh         # pulls images per node role
+    │   ├── kubevirt-accel.sh         # sets KVM or emulation in the KubeVirt CR (see below)
+    │   ├── kubevirt-accel.service    # runs it before K3s starts, cplane only
     │   ├── selinuxfs-unmount.sh      # SELinux workaround (see below)
     │   └── selinuxfs-unmount.service # runs the workaround before K3s starts
     └── dev-machine/
@@ -68,6 +70,7 @@ What each target adds on top of its base:
 |---|---|---|---|
 | KubeVirt, CDI, and KubeVirt Manager manifests in `/var/lib/rancher/k3s/server/manifests/` | Yes | | |
 | Preloaded images | 13 (see below) | 4 | |
+| `kubevirt-accel.service` | Before `k3s.service` | | |
 | `selinuxfs-unmount.service` | Before `k3s.service` | Before `k3s-agent.service` | |
 | `virtctl` | Yes | | Yes |
 | `novnc`, `websockify`, `vm-vnc` | | | Yes |
@@ -83,7 +86,7 @@ K3s applies every YAML file in `/var/lib/rancher/k3s/server/manifests/` when the
 | File | Source | Changes from upstream |
 |---|---|---|
 | `10-kubevirt-operator.yaml` | KubeVirt `v1.9.1` release | `virt-operator` at 1 replica |
-| `20-kubevirt-cr.yaml` | This repo | `useEmulation: true`, `infra.replicas: 1` |
+| `20-kubevirt-cr.yaml` | This repo | `useEmulation` set at boot, `infra.replicas: 1` |
 | `30-cdi-operator.yaml` | CDI `v1.66.1` release | `cdi-operator` pinned to the K3s server |
 | `40-cdi-cr.yaml` | This repo | CDI infra pods pinned to the K3s server, `HonorWaitForFirstConsumer` on |
 | `50-kubevirt-manager.yaml` | KubeVirt Manager `v1.5.4` `bundled.yaml` | Pinned to the K3s server, Service as NodePort `30080`, image `:1.5.4` instead of `:nightly` |
@@ -130,12 +133,25 @@ KubeVirt and CDI images come from `quay.io/kubevirt`, and KubeVirt Manager from 
 
 ## Why KubeVirt needs these changes on iximiuz Labs
 
-### No nested virtualization, so emulation
+### KVM or emulation, chosen at boot
 
-Playground VMs run on Firecracker, which doesn't pass Intel VMX or AMD SVM to the guest, so there is no `/dev/kvm`. The KubeVirt CR sets `useEmulation: true` from the start, so VMs run with QEMU software emulation instead of staying `Pending`.
+A playground VM has `/dev/kvm` only when it is started with [nested virtualization](https://labs.iximiuz.com/docs/playground-recipes/nested-virtualization). The images support both modes:
+
+| | Software emulation (default) | KVM |
+|---|---|---|
+| `nestedVirt` | `false` | `true` on all four machines |
+| `/dev/kvm` | No | Yes |
+| Persistent (stop and restart with data) | Yes | No, iximiuz Labs only allows destroying it |
+| Maximum run time | Depends on the plan | 2 hours |
+
+The manifest leaves `nestedVirt` off, so the playground can be persistent. A rootfs can't change these platform limits.
+
+KubeVirt doesn't switch modes itself. With `useEmulation: true` it never requests the KVM device for a VM's pod, so VMs are emulated even on a node with `/dev/kvm`. `kubevirt-accel.service` runs on `cplane-01` before K3s on every boot and sets `useEmulation` in the KubeVirt CR to match.
 
 > [!NOTE]
-> A rootfs can't add `/dev/kvm`. CPU virtualization comes from the hypervisor, not the disk image. iximiuz Labs' `cloud-hypervisor` backend, which did support nested virtualization, has been disabled since July 13, 2026.
+> `cplane-01` decides for the whole cluster. If it has `/dev/kvm` but a worker doesn't, VMs are only scheduled on the nodes that have it.
+
+Packer detects `/dev/kvm` too, because the templates set no `accelerator`. `laborant` is in the `kvm` group on `dev-machine`.
 
 ### SELinux mounted with no policy
 
@@ -213,7 +229,7 @@ virtctl console cirros-custom
 | `VM_IMAGE_HOST` | the `172.16.0.x` address | Address the cluster uses to reach `dev-machine` |
 
 > [!NOTE]
-> A playground has no `/dev/kvm`, so the templates set `accelerator = "tcg"` and QEMU emulates the CPU in software. This works, but full distros are slow to build and boot. On a host with KVM, use `accelerator = "kvm"`.
+> The times above are for software emulation. With nested virtualization on, Packer uses KVM and the CirrOS build takes under a minute.
 
 The Docker builder uses the Docker engine on `dev-machine`, so the same tool builds container images too.
 
@@ -296,6 +312,12 @@ labctl playground create kubevirt-k3s --base flexbox -f 300-rootfs-kubevirt/mani
 labctl playground start kubevirt-k3s-1a2b3c4d --open
 ```
 
+To use KVM, tick **Nested Virtualization** for all four machines on the playground page, or use a recent `labctl`:
+
+```bash
+labctl playground start kubevirt-k3s-1a2b3c4d --nested-virt
+```
+
 To update an existing playground from the manifest in this repo:
 
 ```bash
@@ -312,12 +334,12 @@ KubeVirt, CDI, and KubeVirt Manager keep starting in the background for a few mo
 
 | Machine | CPU / RAM | Disk |
 |---|---|---|
-| `dev-machine` | 4 vCPU / 6 GiB | 40 GiB |
+| `dev-machine` | 2 vCPU / 4 GiB | 40 GiB |
 | `cplane-01` | 4 vCPU / 4 GiB | 30 GiB |
 | `node-01`, `node-02` | 2 vCPU / 4 GiB each | 30 GiB each |
 
 > [!WARNING]
-> That's 12 vCPU and 18 GiB in total, which needs a paid plan. On the free plan (5 vCPU / 8 GiB per playground), iximiuz Labs scales every machine down to about half, so each node gets about 2 GiB. Stick to the CirrOS test VM there.
+> That's 10 vCPU and 16 GiB in total, which is the maximum of a paid plan. On the free plan (5 vCPU / 8 GiB per playground), iximiuz Labs scales every machine down to about half, so each node gets about 2 GiB. Stick to the CirrOS test VM there.
 
 ## Verify
 
@@ -390,7 +412,7 @@ You should see `selinuxfs unmounted (no SELinux policy loaded)`.
 | KubeVirt not installed at all | `kubectl get addons -n kube-system` lists the files K3s applied from its manifests folder, with any errors |
 | `kubectl` on `dev-machine` says connection refused | The kubeconfig copy from `cplane-01` hasn't finished. Check `sudo systemctl status kubeconfig-setup`. |
 | VM crashes a few seconds after start | On that VM's node: `systemctl status selinuxfs-unmount` and `grep selinuxfs /proc/mounts`. If still mounted, run `sudo umount /sys/fs/selinux`. |
-| VM stuck `Pending` with `Insufficient devices.kubevirt.io/kvm` | Emulation is off. `kubectl -n kubevirt get kubevirt kubevirt -o yaml \| grep useEmulation` |
+| VM stuck `Pending` with `Insufficient devices.kubevirt.io/kvm` | `cplane-01` has `/dev/kvm`, but no other schedulable node does. Turn nested virtualization on for all machines. On `cplane-01`, check `journalctl -u kubevirt-accel --no-pager`. |
 | Images pulled at runtime despite preloading | Check the build log for `WARNING: could not preload` |
 | `kubectl wait` for CDI times out | `kubectl -n cdi get pods -o wide`. CDI pods are pinned to `cplane-01`, so a full `cplane-01` blocks them. |
 | KubeVirt Manager tab shows an error | `kubectl -n kubevirt-manager get pods,svc`. The Service must be NodePort `30080`. |
@@ -399,10 +421,10 @@ You should see `selinuxfs unmounted (no SELinux policy loaded)`.
 | `vm-vnc` says the proxy didn't start | It prints `virtctl`'s output. Usually the VM isn't running: `virtctl start <vm>` |
 | A DataVolume stays `Pending` | `local-path` creates the disk only once a VM using it is scheduled. Start the VM. |
 | `vm-image` says the import did not finish | `kubectl describe dv <vm-name>`. The cluster must reach `dev-machine` on port `8000`, or set `PORT` or `VM_IMAGE_HOST`. |
-| `packer build` waits a long time for SSH | QEMU runs without KVM, so the guest boots slowly. Raise `ssh_timeout`, or check the guest with `vnc://127.0.0.1:<port>` shown in the build output. |
+| `packer build` waits a long time for SSH | Without KVM, the guest boots slowly. Raise `ssh_timeout`, or check the guest with `vnc://127.0.0.1:<port>` shown in the build output. |
 
 > [!NOTE]
-> K3s owns the objects it applies from its manifests folder. If you change the KubeVirt CR with `kubectl`, K3s may restore the file's version on its next restart. To change it permanently, edit `kubevirt/20-kubevirt-cr.yaml` and rebuild.
+> K3s owns the objects it applies from its manifests folder. If you change the KubeVirt CR with `kubectl`, K3s may restore the file's version on its next restart. To change it permanently, edit `kubevirt/20-kubevirt-cr.yaml` and rebuild. `useEmulation` is the exception, because `kubevirt-accel.sh` sets it on every boot.
 
 ## Upgrade versions
 

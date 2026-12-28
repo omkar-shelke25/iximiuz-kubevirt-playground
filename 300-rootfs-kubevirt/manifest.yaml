@@ -46,6 +46,26 @@ markdown: |-
     | **KubeVirt Manager** | Web UI to create, start, stop and inspect VMs |
     | **VM Screen** | A VM's display in the browser (run `vm-vnc` first) |
 
+    ## KVM or emulation
+
+    VMs run in one of two modes, chosen when you start the playground:
+
+    | | Software emulation (default) | KVM |
+    | --- | --- | --- |
+    | **Nested Virtualization** setting | Off | On, for all four machines |
+    | `/dev/kvm` | No | Yes |
+    | VM speed | Slow | Close to native |
+    | Stop and restart with your data | Yes | No, you can only destroy it |
+    | Maximum run time | Depends on your plan | 2 hours |
+
+    KubeVirt and Packer detect `/dev/kvm` by themselves, so the same commands work in both modes. The limits of the KVM mode come from [iximiuz Labs](https://labs.iximiuz.com/docs/playground-recipes/nested-virtualization#limitations).
+
+    Check the current mode on `dev-machine`. The value is `false` with KVM and `true` with emulation:
+
+    ```bash
+    kubectl -n kubevirt get kubevirt kubevirt -o jsonpath='{.spec.configuration.developerConfiguration.useEmulation}'
+    ```
+
     ## Wait for the cluster
 
     The playground opens once all three K3s nodes are `Ready`, but KubeVirt, CDI and KubeVirt Manager keep starting in the background for a few more minutes. Run these on `dev-machine` before creating any VM. Each command returns as soon as its component is ready.
@@ -171,13 +191,13 @@ markdown: |-
 
     Log in as `cirros` with password `gocubsgo`, then run `cat built-by-packer.txt`. Leave the console with `Ctrl+]`.
 
-    There is no KVM here, so QEMU builds use software emulation. CirrOS builds in a few minutes. `~/packer/ubuntu` builds an Ubuntu 24.04 image and takes 10 to 20 minutes. `~/packer/docker` builds a container image with the same tool.
+    Packer uses KVM when it is available. With software emulation, CirrOS builds in a few minutes, and `~/packer/ubuntu` (Ubuntu 24.04) takes 10 to 20 minutes. `~/packer/docker` builds a container image with the same tool.
 
     ## Limitations
 
-    iximiuz Labs playgrounds have no nested virtualization, so KubeVirt runs VMs with QEMU software emulation. Small images such as CirrOS boot in seconds, full distros take a few minutes.
+    With software emulation, small images such as CirrOS boot in seconds, and full distros take a few minutes.
 
-    `containerDisk` volumes are ephemeral. Anything written inside the VM is lost on every VM restart. Use a DataVolume on the `local-path` storage class for persistence.
+    `containerDisk` volumes are ephemeral. Anything written inside the VM is lost on every VM restart. Use a DataVolume on the `local-path` storage class for persistence. Its data also survives stopping and restarting the playground in the emulation mode.
 playground:
     networks:
         - name: local
@@ -197,8 +217,8 @@ playground:
                 - address: 172.16.0.5/24
                   network: local
           resources:
-            cpuCount: 4
-            ramSize: 6GiB
+            cpuCount: 2
+            ramSize: 4GiB
         - name: cplane-01
           users:
             - name: root

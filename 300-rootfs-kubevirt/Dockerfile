@@ -211,10 +211,17 @@ COPY --from=kubevirt /out/images/cplane/ /var/lib/rancher/k3s/agent/images/
 
 COPY kubevirt/selinuxfs-unmount.sh /opt/iximiuz-labs/selinuxfs-unmount.sh
 COPY kubevirt/selinuxfs-unmount.service /etc/systemd/system/selinuxfs-unmount.service
+# Uses KVM when the playground has nested virtualization, emulation otherwise.
+COPY kubevirt/kubevirt-accel.sh /opt/iximiuz-labs/kubevirt-accel.sh
+COPY kubevirt/kubevirt-accel.service /etc/systemd/system/kubevirt-accel.service
 RUN <<EOR
 set -eu
-chmod 0755 /opt/iximiuz-labs/selinuxfs-unmount.sh
+chmod 0755 /opt/iximiuz-labs/selinuxfs-unmount.sh /opt/iximiuz-labs/kubevirt-accel.sh
 mkdir -p /etc/systemd/system/k3s.service.wants
+ln -s /etc/systemd/system/kubevirt-accel.service \
+  /etc/systemd/system/multi-user.target.wants/kubevirt-accel.service
+ln -s /etc/systemd/system/kubevirt-accel.service \
+  /etc/systemd/system/k3s.service.wants/kubevirt-accel.service
 ln -s /etc/systemd/system/selinuxfs-unmount.service \
   /etc/systemd/system/multi-user.target.wants/selinuxfs-unmount.service
 ln -s /etc/systemd/system/selinuxfs-unmount.service \
@@ -301,6 +308,9 @@ RUN chmod 0755 /usr/local/bin/vm-vnc /usr/local/bin/vm-image \
     && websockify --help >/dev/null && test -f /usr/share/novnc/vnc.html \
     && packer version && qemu-system-x86_64 --version | head -n1 \
     && qemu-img --version | head -n1 && xorriso -version 2>&1 | head -n1
+
+# /dev/kvm belongs to the kvm group. It exists only with nested virtualization.
+RUN groupadd -rf kvm && usermod -aG kvm ${LAB_USER}
 
 # Packer plugins live in the default plugin folder of the lab user.
 RUN install -d -o ${LAB_USER} -g ${LAB_USER} \

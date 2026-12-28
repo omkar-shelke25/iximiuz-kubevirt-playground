@@ -6,9 +6,9 @@
 #   packer build .
 #   vm-image deploy output-cirros/cirros-custom.qcow2
 #
-# Playground machines have no /dev/kvm, so QEMU runs with software emulation
-# (accelerator = "tcg"). CirrOS is tiny, so the build takes a few minutes. On a
-# host with KVM, change the accelerator to "kvm" for a much faster build.
+# No accelerator is set, so Packer uses KVM when /dev/kvm is available (nested
+# virtualization is on) and software emulation otherwise. The build takes under
+# a minute with KVM, and a few minutes without it.
 
 packer {
   required_plugins {
@@ -40,7 +40,6 @@ source "qemu" "cirros" {
   vm_name          = "cirros-custom.qcow2"
   format           = "qcow2"
 
-  accelerator    = "tcg"
   headless       = true
   cpus           = 2
   memory         = 512
