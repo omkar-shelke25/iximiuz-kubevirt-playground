@@ -60,7 +60,7 @@ markdown: |-
 
     KubeVirt and Packer detect `/dev/kvm` by themselves, so the same commands work in both modes. The limits of the KVM mode come from [iximiuz Labs](https://labs.iximiuz.com/docs/playground-recipes/nested-virtualization#limitations).
 
-    Check the current mode on `dev-machine`. The value is `false` with KVM and `true` with emulation:
+    Check the current mode on `dev-machine`. The command prints `true` with emulation. With KVM it prints `false` or nothing:
 
     ```bash
     kubectl -n kubevirt get kubevirt kubevirt -o jsonpath='{.spec.configuration.developerConfiguration.useEmulation}'
