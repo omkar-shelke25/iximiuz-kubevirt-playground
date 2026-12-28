@@ -27,10 +27,19 @@ if ! kubectl -n "$namespace" get vmi "$vm" >/dev/null 2>&1; then
 fi
 
 # Stop the proxy loop and websockify together on Ctrl+C or exit.
-trap 'kill 0' EXIT INT TERM
+# TERM is ignored first, because `kill 0` also signals this script.
+cleanup() {
+  rc=$?
+  trap '' INT TERM
+  trap - EXIT
+  kill 0
+  exit "$rc"
+}
+trap cleanup EXIT INT TERM
 
 proxy_log="/tmp/vm-vnc-${namespace}-${vm}.log"
 : > "$proxy_log"
+web_log="/tmp/vm-vnc-${namespace}-${vm}-web.log"
 
 # The virtctl proxy can end after a VNC session, so restart it every time
 # it exits. This keeps browser reconnects working.
@@ -43,7 +52,7 @@ proxy_log="/tmp/vm-vnc-${namespace}-${vm}.log"
 
 # virtctl prints the port it listens on once the proxy is ready.
 waited=0
-until grep -q "port" "$proxy_log"; do
+until grep -q '"port"' "$proxy_log"; do
   if [ "$waited" -ge 30 ]; then
     echo "virtctl vnc proxy did not start. Its output:"
     cat "$proxy_log"
@@ -56,4 +65,8 @@ done
 echo "VM screen for ${namespace}/${vm}"
 echo "  Browser: http://<this-machine>:${web_port}  (or the playground's VM Screen tab)"
 echo "  Press Ctrl+C to stop."
-websockify --web /usr/share/novnc "0.0.0.0:${web_port}" "127.0.0.1:${vnc_port}" >/dev/null 2>&1
+websockify --web /usr/share/novnc "0.0.0.0:${web_port}" "127.0.0.1:${vnc_port}" >"$web_log" 2>&1
+rc=$?
+echo "websockify stopped (exit code ${rc}). Its last output:"
+tail -n 5 "$web_log"
+exit "$rc"

@@ -1,4 +1,3 @@
-
 #!/bin/sh
 # gh-release-dl.sh <owner/repo> <tag> <asset-name> <output-file>
 #

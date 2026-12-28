@@ -60,7 +60,10 @@ Helper stages run once and feed the targets:
 | Stage | Produces | Used by |
 |---|---|---|
 | `tools` | Terminal binaries from GitHub releases | all three |
-| `kubevirt` | `virtctl`, the KubeVirt, CDI, and KubeVirt Manager manifests, and preloaded image tarballs | all three |
+| `virtctl` | `virtctl` and the KubeVirt version file | all three |
+| `kubevirt` | The KubeVirt, CDI, and KubeVirt Manager manifests | `cplane` |
+| `images-node` | Preloaded images that any node can run | `cplane`, `node` |
+| `images-cplane` | Preloaded images that only the K3s server runs | `cplane` |
 | `packer-bin` | The `packer` binary, from the official `hashicorp/packer` image | `dev-machine` |
 | `packer` | The Packer QEMU and Docker plugins, installed with Packer's checksum check | `dev-machine` |
 
@@ -69,7 +72,7 @@ What each target adds on top of its base:
 | | `cplane` | `node` | `dev-machine` |
 |---|---|---|---|
 | KubeVirt, CDI, and KubeVirt Manager manifests in `/var/lib/rancher/k3s/server/manifests/` | Yes | | |
-| Preloaded images | 13 (see below) | 4 | |
+| Preloaded images | 15 (see below) | 6 | |
 | `kubevirt-accel.service` | Before `k3s.service` | | |
 | `selinuxfs-unmount.service` | Before `k3s.service` | Before `k3s-agent.service` | |
 | `virtctl` | Yes | | Yes |
@@ -118,13 +121,14 @@ The upstream operator places `virt-operator`, `virt-api`, and `virt-controller` 
 
 ### Preloaded images
 
-K3s imports every image tarball in `/var/lib/rancher/k3s/agent/images/` at boot. `preload-images.sh` pulls each image once and gives each node role only what it runs:
+K3s imports every image tarball in `/var/lib/rancher/k3s/agent/images/` at boot. `preload-images.sh` pulls the images in parallel, and each node role gets only what it runs:
 
 | Image | `cplane` | `node` |
 |---|---|---|
 | `virt-operator`, `virt-api`, `virt-controller`, `virt-exportproxy` | Yes | |
 | `virt-handler`, `virt-launcher` | Yes | Yes |
 | `cirros-container-disk-demo` (disk for `~/testvm.yaml`) | Yes | Yes |
+| `virt-template-apiserver`, `virt-template-controller` | Yes | Yes |
 | `cdi-operator`, `cdi-apiserver`, `cdi-controller`, `cdi-uploadproxy` | Yes | |
 | `cdi-importer` | Yes | Yes |
 | `kubevirt-manager` | Yes | |
@@ -290,6 +294,8 @@ Build arguments:
 ## Publish
 
 Pushing to `main` with changes under `300-rootfs-kubevirt/` runs `.github/workflows/build-rootfs.yml`. It builds the three targets in parallel and pushes three tags for each:
+
+Pull requests build all three targets without publishing anything. A manual run on another branch only publishes the commit tag, so it can't change the live playground.
 
 | Tag | Example |
 |---|---|

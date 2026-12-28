@@ -12,8 +12,8 @@ set -eu
 : "${LAB_USER:?LAB_USER must be set}"
 
 # ─── Packages ─────────────────────────────────────────────────────────────────
-apt-get update
-apt-get install -y --no-install-recommends \
+apt-get -o Acquire::Retries=5 update
+apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
   bash-completion \
   less \
   tmux \
@@ -248,7 +248,7 @@ git config --system merge.conflictStyle zdiff3
 # linked to that shared cache for root and the lab user.
 TOKYONIGHT_REF="${TOKYONIGHT_REF:-v4.14.1}"
 mkdir -p /tmp/bat-src/themes /usr/local/share/bat-cache
-curl -fsSL -o "/tmp/bat-src/themes/Tokyo Night.tmTheme" \
+curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 -o "/tmp/bat-src/themes/Tokyo Night.tmTheme" \
   "https://raw.githubusercontent.com/folke/tokyonight.nvim/${TOKYONIGHT_REF}/extras/sublime/tokyonight_night.tmTheme"
 bat cache --build --source /tmp/bat-src --target /usr/local/share/bat-cache
 rm -rf /tmp/bat-src

@@ -3,51 +3,34 @@
 # Pulls images as tarballs at build time. K3s imports every tarball in
 # /var/lib/rancher/k3s/agent/images at boot, so nodes start without downloads.
 #
-# Each image is pulled once into a pool, then hard-linked into the folder of
-# every node role that needs it. A failed pull only prints a warning: that
-# image is then pulled at runtime instead. Each pull is tried 3 times, since a
-# registry connection can drop in the middle of a large layer.
+# Pulls run in parallel. A failed pull only prints a warning: that image is
+# then pulled at runtime instead. Each pull is tried 3 times, since a registry
+# connection can drop in the middle of a large layer.
 #
-# Usage: CPLANE_IMAGES="<ref> ..." NODE_IMAGES="<ref> ..." preload-images.sh <out-dir>
+# Usage: preload-images.sh <out-dir> <image-ref>...
 set -u
 
-out="$1"
-pool="${out}/pool"
-mkdir -p "$pool" "${out}/cplane" "${out}/node"
-
-# quay.io/kubevirt/virt-api:v1.9.0 -> preload-virt-api.tar
-tarball() {
-  name="${1##*/}"
-  echo "preload-${name%%:*}.tar"
-}
-
-for ref in $CPLANE_IMAGES $NODE_IMAGES; do
-  file="${pool}/$(tarball "$ref")"
-  [ -f "$file" ] && continue
-  ok=false
+# Internal: pull one image. xargs calls this script again with --one.
+if [ "${1:-}" = "--one" ]; then
+  out="$2"
+  ref="$3"
+  name="${ref##*/}"
+  # quay.io/kubevirt/virt-api:v1.9.0 -> preload-virt-api.tar
+  file="${out}/preload-${name%%:*}.tar"
   for attempt in 1 2 3; do
     if crane pull --platform linux/amd64 "$ref" "$file"; then
-      ok=true
-      break
+      echo "preloaded ${ref}"
+      exit 0
     fi
     rm -f "$file"
     echo "pull of ${ref} failed (attempt ${attempt} of 3)"
     sleep 3
   done
-  if [ "$ok" = true ]; then
-    echo "preloaded ${ref}"
-  else
-    echo "WARNING: could not preload ${ref}, it will be pulled at runtime"
-  fi
-done
+  echo "WARNING: could not preload ${ref}, it will be pulled at runtime"
+  exit 0
+fi
 
-for ref in $CPLANE_IMAGES; do
-  file="$(tarball "$ref")"
-  [ -f "${pool}/${file}" ] && ln "${pool}/${file}" "${out}/cplane/${file}"
-done
-for ref in $NODE_IMAGES; do
-  file="$(tarball "$ref")"
-  [ -f "${pool}/${file}" ] && ln "${pool}/${file}" "${out}/node/${file}"
-done
-
-rm -rf "$pool"
+out="$1"
+shift
+mkdir -p "$out"
+printf '%s\n' "$@" | xargs -P "${PARALLEL:-4}" -n 1 sh "$0" --one "$out"

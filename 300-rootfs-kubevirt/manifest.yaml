@@ -113,7 +113,7 @@ markdown: |-
     From `dev-machine`, create and start a small test VM:
 
     ```bash
-    kubectl apply -f https://kubevirt.io/labs/manifests/vm.yaml
+    kubectl apply -f ~/testvm.yaml
     ```
 
     ```bash
