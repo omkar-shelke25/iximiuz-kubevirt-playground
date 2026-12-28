@@ -295,7 +295,7 @@ Build arguments:
 
 Pushing to `main` with changes under `300-rootfs-kubevirt/` runs `.github/workflows/build-rootfs.yml`. It builds the three targets in parallel and pushes three tags for each:
 
-Pull requests build all three targets without publishing anything. A manual run on another branch only publishes the commit tag, so it can't change the live playground.
+Pull requests build all three targets without publishing anything. A manual run on another branch only publishes the commit tag, so it can't move the tags of `main`.
 
 | Tag | Example |
 |---|---|
@@ -305,6 +305,18 @@ Pull requests build all three targets without publishing anything. A manual run 
 
 > [!IMPORTANT]
 > iximiuz Labs can only pull public images. After the first push, open the package settings on GitHub and change its visibility to **Public**.
+
+### Release new images
+
+iximiuz Labs caches images by tag, so a moved tag such as `:cplane` can keep starting the old image on some servers. `manifest.yaml` therefore uses the `-sha-<commit>` tags, which never change. After a build on `main` succeeds, point the manifest at it and update the playground:
+
+```bash
+sha=$(gh run list -w build-rootfs.yml -b main -s success -L 1 --json headSha -q '.[0].headSha')
+sed -i -E "s/-sha-[0-9a-f]{40}/-sha-$sha/" 300-rootfs-kubevirt/manifest.yaml
+labctl playground update kubevirt-k3s-6fac2500 -f 300-rootfs-kubevirt/manifest.yaml
+```
+
+Then commit the manifest. A change to `manifest.yaml` alone does not start a new build.
 
 ## Create the playground
 
@@ -434,6 +446,6 @@ You should see `selinuxfs unmounted (no SELinux policy loaded)`.
 
 ## Upgrade versions
 
-Change `KUBEVIRT_VERSION` in `.github/workflows/build-rootfs.yml` and push. All three images pick up the new operator manifest, `virtctl`, preloaded images, and test VM disk tag. `CDI_VERSION` and `KUBEVIRT_MANAGER_VERSION` work the same way, from the same `env` block.
+Change `KUBEVIRT_VERSION` in `.github/workflows/build-rootfs.yml` and push. All three images pick up the new operator manifest, `virtctl`, preloaded images, and test VM disk tag. Then follow [Release new images](#release-new-images). `CDI_VERSION` and `KUBEVIRT_MANAGER_VERSION` work the same way, from the same `env` block.
 
 `PACKER_VERSION` works the same way. The Packer plugin versions are the `PACKER_QEMU_VERSION` and `PACKER_DOCKER_VERSION` defaults in the `Dockerfile`. The workflow passes the repository's `GITHUB_TOKEN` to the build as a secret, which only keeps Packer's plugin install clear of GitHub API rate limits.

@@ -5,11 +5,13 @@ on:
     branches: [main]
     paths:
       - "300-rootfs-kubevirt/**"
+      - "!300-rootfs-kubevirt/manifest.yaml"
       - ".github/workflows/build-rootfs.yml"
   # Pull requests build the images without publishing them.
   pull_request:
     paths:
       - "300-rootfs-kubevirt/**"
+      - "!300-rootfs-kubevirt/manifest.yaml"
       - ".github/workflows/build-rootfs.yml"
   workflow_dispatch:
 
@@ -52,8 +54,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # The playground pulls the <target> and <target>-<version> tags, so only
-      # main may move them. Other branches publish a <target>-sha-<commit> tag.
+      # manifest.yaml uses the <target>-sha-<commit> tags, which never change.
+      # Only main may move the <target> and <target>-<version> tags.
       - name: Choose image tags
         id: tags
         run: |
