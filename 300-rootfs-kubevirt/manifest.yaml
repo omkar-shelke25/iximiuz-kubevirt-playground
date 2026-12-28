@@ -209,7 +209,7 @@ playground:
             - name: laborant
               default: true
           drives:
-            - source: oci://ghcr.io/omkar-shelke25/kubevirt-playground:dev-machine
+            - source: oci://ghcr.io/omkar-shelke25/kubevirt-playground:dev-machine-sha-be6e8a9f477d7fe71ed5834417290535dea5a416
               mount: /
               size: 40GiB
           network:
@@ -225,7 +225,7 @@ playground:
             - name: laborant
               default: true
           drives:
-            - source: oci://ghcr.io/omkar-shelke25/kubevirt-playground:cplane
+            - source: oci://ghcr.io/omkar-shelke25/kubevirt-playground:cplane-sha-be6e8a9f477d7fe71ed5834417290535dea5a416
               mount: /
               size: 30GiB
           network:
@@ -241,7 +241,7 @@ playground:
             - name: laborant
               default: true
           drives:
-            - source: oci://ghcr.io/omkar-shelke25/kubevirt-playground:node
+            - source: oci://ghcr.io/omkar-shelke25/kubevirt-playground:node-sha-be6e8a9f477d7fe71ed5834417290535dea5a416
               mount: /
               size: 30GiB
           network:
@@ -257,7 +257,7 @@ playground:
             - name: laborant
               default: true
           drives:
-            - source: oci://ghcr.io/omkar-shelke25/kubevirt-playground:node
+            - source: oci://ghcr.io/omkar-shelke25/kubevirt-playground:node-sha-be6e8a9f477d7fe71ed5834417290535dea5a416
               mount: /
               size: 30GiB
           network:
