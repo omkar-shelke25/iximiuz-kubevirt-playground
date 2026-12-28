@@ -25,10 +25,10 @@ permissions:
 
 env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/kubevirt-playground
-  KUBEVIRT_VERSION: v1.9.1
-  CDI_VERSION: v1.66.1
+  KUBEVIRT_VERSION: v1.10.0
+  CDI_VERSION: v1.67.0
   KUBEVIRT_MANAGER_VERSION: 1.5.4
-  PACKER_VERSION: 1.16.2
+  PACKER_VERSION: 1.16.3
 
 jobs:
   build:

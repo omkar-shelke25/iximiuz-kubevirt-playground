@@ -88,9 +88,9 @@ K3s applies every YAML file in `/var/lib/rancher/k3s/server/manifests/` when the
 
 | File | Source | Changes from upstream |
 |---|---|---|
-| `10-kubevirt-operator.yaml` | KubeVirt `v1.9.1` release | `virt-operator` at 1 replica |
+| `10-kubevirt-operator.yaml` | KubeVirt `v1.10.0` release | `virt-operator` at 1 replica |
 | `20-kubevirt-cr.yaml` | This repo | `useEmulation` set at boot, `infra.replicas: 1` |
-| `30-cdi-operator.yaml` | CDI `v1.66.1` release | `cdi-operator` pinned to the K3s server |
+| `30-cdi-operator.yaml` | CDI `v1.67.0` release | `cdi-operator` pinned to the K3s server |
 | `40-cdi-cr.yaml` | This repo | CDI infra pods pinned to the K3s server, `HonorWaitForFirstConsumer` on |
 | `50-kubevirt-manager.yaml` | KubeVirt Manager `v1.5.4` `bundled.yaml` | Pinned to the K3s server, Service as NodePort `30080`, image `:1.5.4` instead of `:nightly` |
 
@@ -243,15 +243,15 @@ Every machine gets the same terminal layout as the Rust and OpenTofu playgrounds
 
 | Tool | Version | Purpose |
 |---|---|---|
-| starship | 1.27.0 | Prompt: host, folder, git, **Kubernetes context (namespace)**, time, command duration, exit status |
+| starship | 1.28.1 | Prompt: host, folder, git, **Kubernetes context (namespace)**, time, command duration, exit status |
 | eza | 0.23.5 | `ls`, `ll`, `tree` |
-| bat | 0.26.1 | `cat` with syntax highlighting (built-in `Tokyo Night` theme), also used for man pages and `git diff` |
+| bat | 0.27.0 | `cat` with syntax highlighting (built-in `Tokyo Night` theme), also used for man pages and `git diff` |
 | fd | 10.5.2 | File search, used by fzf |
-| zoxide | 0.10.0 | `z <folder>` jumps to frequent folders |
-| atuin | 18.24.5 | `Ctrl+R` history search |
-| delta | 0.20.1 | `git diff` pager |
-| lazygit | 0.66.3 | `lg` |
-| fastfetch | 2.71.0 | System info at login: K3s and Docker versions, KubeVirt version and phase, running VM count |
+| zoxide | 0.11.0 | `z <folder>` jumps to frequent folders |
+| atuin | 18.29.0 | `Ctrl+R` history search |
+| delta | 0.25.0 | `git diff` pager |
+| lazygit | 0.69.0 | `lg` |
+| fastfetch | 2.73.1 | System info at login: K3s and Docker versions, KubeVirt version and phase, running VM count |
 | zsh-autosuggestions, zsh-syntax-highlighting | Ubuntu packages | Suggestions and highlighting while typing |
 | tmux | Ubuntu package | Tokyo Night status bar |
 
@@ -281,12 +281,12 @@ Build arguments:
 
 | Argument | Default | Effect |
 |---|---|---|
-| `KUBEVIRT_VERSION` | `v1.9.1` | KubeVirt, virtctl, and preloaded image version |
-| `CDI_VERSION` | `v1.66.1` | CDI version |
+| `KUBEVIRT_VERSION` | `v1.10.0` | KubeVirt, virtctl, and preloaded image version |
+| `CDI_VERSION` | `v1.67.0` | CDI version |
 | `KUBEVIRT_MANAGER_VERSION` | `1.5.4` | KubeVirt Manager manifest and image version |
 | `KUBEVIRT_MANAGER_NODEPORT` | `30080` | NodePort for the web UI. Change the tab in `manifest.yaml` to match. |
 | `PRELOAD_IMAGES` | `true` | `false` skips image preloading. Images get much smaller, but the first boot waits on downloads. |
-| `PACKER_VERSION` | `1.16.2` | Packer, copied from the `hashicorp/packer` image |
+| `PACKER_VERSION` | `1.16.3` | Packer, copied from the `hashicorp/packer` image |
 | `PACKER_QEMU_VERSION`, `PACKER_DOCKER_VERSION` | `1.1.8`, `1.1.5` | Packer plugin versions |
 | `STARSHIP_VERSION`, `EZA_VERSION`, `BAT_VERSION`, `FD_VERSION`, `ZOXIDE_VERSION`, `DELTA_VERSION`, `ATUIN_VERSION`, `LAZYGIT_VERSION`, `FASTFETCH_VERSION` | See the Terminal table | Terminal tool versions |
 | `CPLANE_BASE`, `NODE_BASE`, `DEV_BASE`, `BUILDER_BASE` | Official iximiuz rootfs images | Base images, for example to pin a specific iximiuz release |
@@ -300,7 +300,7 @@ Pull requests build all three targets without publishing anything. A manual run 
 | Tag | Example |
 |---|---|
 | Target | `ghcr.io/omkar-shelke25/kubevirt-playground:cplane` |
-| Target and KubeVirt version | `ghcr.io/omkar-shelke25/kubevirt-playground:cplane-v1.9.1` |
+| Target and KubeVirt version | `ghcr.io/omkar-shelke25/kubevirt-playground:cplane-v1.10.0` |
 | Target and commit | `ghcr.io/omkar-shelke25/kubevirt-playground:cplane-sha-<commit>` |
 
 > [!IMPORTANT]

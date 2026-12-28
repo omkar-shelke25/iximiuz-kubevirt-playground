@@ -18,7 +18,7 @@ ARG CPLANE_BASE=ghcr.io/iximiuz/labs/rootfs:ubuntu-k3s-server
 ARG NODE_BASE=ghcr.io/iximiuz/labs/rootfs:ubuntu-k3s-agent
 ARG DEV_BASE=ghcr.io/iximiuz/labs/rootfs:ubuntu-k3s-dev-machine
 ARG BUILDER_BASE=ghcr.io/iximiuz/labs/rootfs:ubuntu-k3s-bare
-ARG PACKER_VERSION=1.16.2
+ARG PACKER_VERSION=1.16.3
 
 # Packer is a static Go binary. Copy it from the official image.
 FROM hashicorp/packer:${PACKER_VERSION} AS packer-bin
@@ -29,15 +29,15 @@ FROM hashicorp/packer:${PACKER_VERSION} AS packer-bin
 # =============================================================================
 FROM ${BUILDER_BASE} AS tools
 
-ARG STARSHIP_VERSION=1.27.0
+ARG STARSHIP_VERSION=1.28.1
 ARG EZA_VERSION=0.23.5
-ARG BAT_VERSION=0.26.1
+ARG BAT_VERSION=0.27.0
 ARG FD_VERSION=10.5.2
-ARG ZOXIDE_VERSION=0.10.0
-ARG DELTA_VERSION=0.20.1
-ARG ATUIN_VERSION=18.24.5
-ARG LAZYGIT_VERSION=0.66.3
-ARG FASTFETCH_VERSION=2.71.0
+ARG ZOXIDE_VERSION=0.11.0
+ARG DELTA_VERSION=0.25.0
+ARG ATUIN_VERSION=18.29.0
+ARG LAZYGIT_VERSION=0.69.0
+ARG FASTFETCH_VERSION=2.73.1
 
 USER root
 ENV HOME=/root
@@ -77,7 +77,7 @@ EOR
 # =============================================================================
 FROM ${BUILDER_BASE} AS virtctl
 
-ARG KUBEVIRT_VERSION=v1.9.1
+ARG KUBEVIRT_VERSION=v1.10.0
 
 USER root
 ENV HOME=/root
@@ -99,8 +99,8 @@ EOR
 # =============================================================================
 FROM ${BUILDER_BASE} AS kubevirt
 
-ARG KUBEVIRT_VERSION=v1.9.1
-ARG CDI_VERSION=v1.66.1
+ARG KUBEVIRT_VERSION=v1.10.0
+ARG CDI_VERSION=v1.67.0
 ARG KUBEVIRT_MANAGER_VERSION=1.5.4
 ARG KUBEVIRT_MANAGER_NODEPORT=30080
 
@@ -166,8 +166,8 @@ COPY kubevirt/preload-images.sh /tmp/preload-images.sh
 # VMs, CDI importer pods and the virt-template pods can run on any node.
 FROM preload AS images-node
 
-ARG KUBEVIRT_VERSION=v1.9.1
-ARG CDI_VERSION=v1.66.1
+ARG KUBEVIRT_VERSION=v1.10.0
+ARG CDI_VERSION=v1.67.0
 ARG PRELOAD_IMAGES=true
 
 RUN <<EOR
@@ -192,8 +192,8 @@ EOR
 
 FROM preload AS images-cplane
 
-ARG KUBEVIRT_VERSION=v1.9.1
-ARG CDI_VERSION=v1.66.1
+ARG KUBEVIRT_VERSION=v1.10.0
+ARG CDI_VERSION=v1.67.0
 ARG PRELOAD_IMAGES=true
 
 COPY --from=kubevirt /out/manager-image /tmp/manager-image
