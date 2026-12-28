@@ -1,0 +1,12 @@
+[Unit]
+Description=Choose KVM or software emulation for KubeVirt
+After=local-fs.target systemd-udevd.service systemd-tmpfiles-setup-dev.service
+Before=k3s.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/iximiuz-labs/kubevirt-accel.sh
+
+[Install]
+WantedBy=multi-user.target

@@ -18,7 +18,7 @@ ARG CPLANE_BASE=ghcr.io/iximiuz/labs/rootfs:ubuntu-k3s-server
 ARG NODE_BASE=ghcr.io/iximiuz/labs/rootfs:ubuntu-k3s-agent
 ARG DEV_BASE=ghcr.io/iximiuz/labs/rootfs:ubuntu-k3s-dev-machine
 ARG BUILDER_BASE=ghcr.io/iximiuz/labs/rootfs:ubuntu-k3s-bare
-ARG PACKER_VERSION=1.16.2
+ARG PACKER_VERSION=1.16.3
 
 # Packer is a static Go binary. Copy it from the official image.
 FROM hashicorp/packer:${PACKER_VERSION} AS packer-bin
@@ -29,15 +29,15 @@ FROM hashicorp/packer:${PACKER_VERSION} AS packer-bin
 # =============================================================================
 FROM ${BUILDER_BASE} AS tools
 
-ARG STARSHIP_VERSION=1.27.0
+ARG STARSHIP_VERSION=1.28.1
 ARG EZA_VERSION=0.23.5
-ARG BAT_VERSION=0.26.1
+ARG BAT_VERSION=0.27.0
 ARG FD_VERSION=10.5.2
-ARG ZOXIDE_VERSION=0.10.0
-ARG DELTA_VERSION=0.20.1
-ARG ATUIN_VERSION=18.24.5
-ARG LAZYGIT_VERSION=0.66.3
-ARG FASTFETCH_VERSION=2.71.0
+ARG ZOXIDE_VERSION=0.11.0
+ARG DELTA_VERSION=0.25.0
+ARG ATUIN_VERSION=18.29.0
+ARG LAZYGIT_VERSION=0.69.0
+ARG FASTFETCH_VERSION=2.73.1
 
 USER root
 ENV HOME=/root
@@ -72,36 +72,48 @@ chmod 0755 "$bin"/*
 EOR
 
 # =============================================================================
+# Stage: virtctl
+# Its own stage, so dev-machine does not wait for manifests and images.
+# =============================================================================
+FROM ${BUILDER_BASE} AS virtctl
+
+ARG KUBEVIRT_VERSION=v1.10.0
+
+USER root
+ENV HOME=/root
+
+COPY build/gh-release-dl.sh /tmp/gh-release-dl.sh
+
+RUN --mount=type=secret,id=github_token,required=false <<EOR
+set -eu
+mkdir -p /out
+sh /tmp/gh-release-dl.sh kubevirt/kubevirt "${KUBEVIRT_VERSION}" \
+  "virtctl-${KUBEVIRT_VERSION}-linux-amd64" /out/virtctl
+chmod 0755 /out/virtctl
+echo "${KUBEVIRT_VERSION}" > /out/kubevirt-version
+EOR
+
+# =============================================================================
 # Stage: kubevirt
-# virtctl, the K3s auto-deploy manifests (KubeVirt, CDI, KubeVirt Manager),
-# and preloaded image tarballs.
+# The K3s auto-deploy manifests (KubeVirt, CDI, KubeVirt Manager).
 # =============================================================================
 FROM ${BUILDER_BASE} AS kubevirt
 
-ARG KUBEVIRT_VERSION=v1.9.1
-ARG CDI_VERSION=v1.66.1
+ARG KUBEVIRT_VERSION=v1.10.0
+ARG CDI_VERSION=v1.67.0
 ARG KUBEVIRT_MANAGER_VERSION=1.5.4
 ARG KUBEVIRT_MANAGER_NODEPORT=30080
-ARG PRELOAD_IMAGES=true
 
 USER root
 ENV HOME=/root
 
 COPY kubevirt/20-kubevirt-cr.yaml /out/manifests/20-kubevirt-cr.yaml
 COPY kubevirt/40-cdi-cr.yaml /out/manifests/40-cdi-cr.yaml
-COPY kubevirt/preload-images.sh /tmp/preload-images.sh
 COPY build/gh-release-dl.sh /tmp/gh-release-dl.sh
 
 RUN --mount=type=secret,id=github_token,required=false <<EOR
 set -eu
 m=/out/manifests
-mkdir -p /out/bin /out/images/cplane /out/images/node
-echo "${KUBEVIRT_VERSION}" > /out/kubevirt-version
-
-# virtctl
-sh /tmp/gh-release-dl.sh kubevirt/kubevirt "${KUBEVIRT_VERSION}" \
-  "virtctl-${KUBEVIRT_VERSION}-linux-amd64" /out/bin/virtctl
-chmod 0755 /out/bin/virtctl
 
 # KubeVirt operator, with 1 replica instead of 2.
 sh /tmp/gh-release-dl.sh kubevirt/kubevirt "${KUBEVIRT_VERSION}" \
@@ -137,27 +149,66 @@ fi
 manager_image=$(yq 'select(.kind == "Deployment" and .metadata.name == "kubevirt-manager") | .spec.template.spec.containers[0].image' \
   "$m/50-kubevirt-manager.yaml")
 echo "KubeVirt Manager image: ${manager_image}"
+echo "${manager_image}" > /out/manager-image
+EOR
 
-if [ "${PRELOAD_IMAGES}" != "true" ]; then
-  echo "image preloading disabled"
-  exit 0
-fi
+# =============================================================================
+# Stages: images-node, images-cplane
+# Preloaded image tarballs. images-node holds what every K3s node runs, and
+# images-cplane holds what only the K3s server runs. BuildKit builds them in
+# parallel and skips the ones a target does not need.
+# =============================================================================
+FROM ${BUILDER_BASE} AS preload
+USER root
+ENV HOME=/root
+COPY kubevirt/preload-images.sh /tmp/preload-images.sh
 
-# Infra pods run on the K3s server. VMs and CDI importer pods can run on any node.
+# VMs, CDI importer pods and the virt-template pods can run on any node.
+FROM preload AS images-node
+
+ARG KUBEVIRT_VERSION=v1.10.0
+ARG CDI_VERSION=v1.67.0
+ARG PRELOAD_IMAGES=true
+
+RUN <<EOR
+set -eu
+mkdir -p /out
+[ "${PRELOAD_IMAGES}" = "true" ] || { echo "image preloading disabled"; exit 0; }
 kv=quay.io/kubevirt
-CPLANE_IMAGES="$kv/virt-operator:${KUBEVIRT_VERSION} $kv/virt-api:${KUBEVIRT_VERSION}
-  $kv/virt-controller:${KUBEVIRT_VERSION} $kv/virt-exportproxy:${KUBEVIRT_VERSION}
-  $kv/virt-handler:${KUBEVIRT_VERSION} $kv/virt-launcher:${KUBEVIRT_VERSION}
-  $kv/cirros-container-disk-demo:${KUBEVIRT_VERSION}
-  $kv/cdi-operator:${CDI_VERSION} $kv/cdi-apiserver:${CDI_VERSION}
-  $kv/cdi-controller:${CDI_VERSION} $kv/cdi-uploadproxy:${CDI_VERSION}
-  $kv/cdi-importer:${CDI_VERSION}
-  ${manager_image}"
-NODE_IMAGES="$kv/virt-handler:${KUBEVIRT_VERSION} $kv/virt-launcher:${KUBEVIRT_VERSION}
-  $kv/cirros-container-disk-demo:${KUBEVIRT_VERSION}
-  $kv/cdi-importer:${CDI_VERSION}"
-export CPLANE_IMAGES NODE_IMAGES
-sh /tmp/preload-images.sh /out/images
+
+# virt-template has its own version, set inside each KubeVirt release.
+template_images=$(curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 \
+  "https://raw.githubusercontent.com/kubevirt/kubevirt/${KUBEVIRT_VERSION}/pkg/virt-operator/resource/generate/components/data/virt-template/install-virt-operator.yaml" \
+  | grep -oE 'quay\.io/kubevirt/virt-template-[a-z]+:[A-Za-z0-9._-]+' | sort -u) \
+  || echo "WARNING: could not find the virt-template images, they will be pulled at runtime"
+
+# shellcheck disable=SC2086
+sh /tmp/preload-images.sh /out \
+  "$kv/virt-handler:${KUBEVIRT_VERSION}" "$kv/virt-launcher:${KUBEVIRT_VERSION}" \
+  "$kv/cirros-container-disk-demo:${KUBEVIRT_VERSION}" \
+  "$kv/cdi-importer:${CDI_VERSION}" \
+  $template_images
+EOR
+
+FROM preload AS images-cplane
+
+ARG KUBEVIRT_VERSION=v1.10.0
+ARG CDI_VERSION=v1.67.0
+ARG PRELOAD_IMAGES=true
+
+COPY --from=kubevirt /out/manager-image /tmp/manager-image
+
+RUN <<EOR
+set -eu
+mkdir -p /out
+[ "${PRELOAD_IMAGES}" = "true" ] || { echo "image preloading disabled"; exit 0; }
+kv=quay.io/kubevirt
+sh /tmp/preload-images.sh /out \
+  "$kv/virt-operator:${KUBEVIRT_VERSION}" "$kv/virt-api:${KUBEVIRT_VERSION}" \
+  "$kv/virt-controller:${KUBEVIRT_VERSION}" "$kv/virt-exportproxy:${KUBEVIRT_VERSION}" \
+  "$kv/cdi-operator:${CDI_VERSION}" "$kv/cdi-apiserver:${CDI_VERSION}" \
+  "$kv/cdi-controller:${CDI_VERSION}" "$kv/cdi-uploadproxy:${CDI_VERSION}" \
+  "$(cat /tmp/manager-image)"
 EOR
 
 # =============================================================================
@@ -201,20 +252,28 @@ ENV HOME=/root
 
 COPY --from=tools /opt/tools/bin/ /usr/local/bin/
 COPY --from=tools /opt/fastfetch/ /usr/local/
-COPY --from=kubevirt /out/bin/virtctl /usr/local/bin/virtctl
-COPY --from=kubevirt /out/kubevirt-version /etc/kubevirt-version
+COPY --from=virtctl /out/virtctl /usr/local/bin/virtctl
+COPY --from=virtctl /out/kubevirt-version /etc/kubevirt-version
 
 # K3s applies every file in this folder at boot, in file name order,
 # and retries until each one succeeds.
 COPY --from=kubevirt /out/manifests/ /var/lib/rancher/k3s/server/manifests/
-COPY --from=kubevirt /out/images/cplane/ /var/lib/rancher/k3s/agent/images/
+COPY --from=images-node /out/ /var/lib/rancher/k3s/agent/images/
+COPY --from=images-cplane /out/ /var/lib/rancher/k3s/agent/images/
 
 COPY kubevirt/selinuxfs-unmount.sh /opt/iximiuz-labs/selinuxfs-unmount.sh
 COPY kubevirt/selinuxfs-unmount.service /etc/systemd/system/selinuxfs-unmount.service
+# Uses KVM when the playground has nested virtualization, emulation otherwise.
+COPY kubevirt/kubevirt-accel.sh /opt/iximiuz-labs/kubevirt-accel.sh
+COPY kubevirt/kubevirt-accel.service /etc/systemd/system/kubevirt-accel.service
 RUN <<EOR
 set -eu
-chmod 0755 /opt/iximiuz-labs/selinuxfs-unmount.sh
+chmod 0755 /opt/iximiuz-labs/selinuxfs-unmount.sh /opt/iximiuz-labs/kubevirt-accel.sh
 mkdir -p /etc/systemd/system/k3s.service.wants
+ln -s /etc/systemd/system/kubevirt-accel.service \
+  /etc/systemd/system/multi-user.target.wants/kubevirt-accel.service
+ln -s /etc/systemd/system/kubevirt-accel.service \
+  /etc/systemd/system/k3s.service.wants/kubevirt-accel.service
 ln -s /etc/systemd/system/selinuxfs-unmount.service \
   /etc/systemd/system/multi-user.target.wants/selinuxfs-unmount.service
 ln -s /etc/systemd/system/selinuxfs-unmount.service \
@@ -245,8 +304,8 @@ ENV HOME=/root
 
 COPY --from=tools /opt/tools/bin/ /usr/local/bin/
 COPY --from=tools /opt/fastfetch/ /usr/local/
-COPY --from=kubevirt /out/kubevirt-version /etc/kubevirt-version
-COPY --from=kubevirt /out/images/node/ /var/lib/rancher/k3s/agent/images/
+COPY --from=virtctl /out/kubevirt-version /etc/kubevirt-version
+COPY --from=images-node /out/ /var/lib/rancher/k3s/agent/images/
 
 COPY kubevirt/selinuxfs-unmount.sh /opt/iximiuz-labs/selinuxfs-unmount.sh
 COPY kubevirt/selinuxfs-unmount.service /etc/systemd/system/selinuxfs-unmount.service
@@ -279,8 +338,8 @@ ENV HOME=/root
 
 COPY --from=tools /opt/tools/bin/ /usr/local/bin/
 COPY --from=tools /opt/fastfetch/ /usr/local/
-COPY --from=kubevirt /out/bin/virtctl /usr/local/bin/virtctl
-COPY --from=kubevirt /out/kubevirt-version /etc/kubevirt-version
+COPY --from=virtctl /out/virtctl /usr/local/bin/virtctl
+COPY --from=virtctl /out/kubevirt-version /etc/kubevirt-version
 
 # Build machine: Packer, QEMU and an ISO tool for cd_files. Ubuntu's QEMU needs
 # ipxe-qemu for virtio NIC ROMs and ovmf for UEFI guests.
@@ -288,8 +347,8 @@ COPY --from=packer-bin /bin/packer /usr/local/bin/packer
 
 # Browser VNC: noVNC + websockify, and vm-vnc to connect them to
 # `virtctl vnc --proxy-only`. Run `vm-vnc <vm>`, then open port 6080.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
+RUN apt-get -o Acquire::Retries=5 update \
+    && apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
          novnc websockify \
          qemu-system-x86 qemu-utils ipxe-qemu ovmf xorriso \
     && rm -rf /var/lib/apt/lists/*
@@ -301,6 +360,9 @@ RUN chmod 0755 /usr/local/bin/vm-vnc /usr/local/bin/vm-image \
     && websockify --help >/dev/null && test -f /usr/share/novnc/vnc.html \
     && packer version && qemu-system-x86_64 --version | head -n1 \
     && qemu-img --version | head -n1 && xorriso -version 2>&1 | head -n1
+
+# /dev/kvm belongs to the kvm group. It exists only with nested virtualization.
+RUN groupadd -rf kvm && usermod -aG kvm ${LAB_USER}
 
 # Packer plugins live in the default plugin folder of the lab user.
 RUN install -d -o ${LAB_USER} -g ${LAB_USER} \

@@ -1,7 +1,8 @@
 # KubeVirt configuration for an iximiuz Labs playground.
 #
-# - useEmulation: playground VMs run on Firecracker, which has no nested
-#   virtualization, so there is no /dev/kvm. VMs run with QEMU software emulation.
+# - useEmulation: kubevirt-accel.service rewrites this value on every boot.
+#   It is false when cplane-01 has /dev/kvm (nested virtualization is on), and
+#   true otherwise, so VMs run with QEMU software emulation.
 # - infra.replicas: one virt-api and one virt-controller instead of two,
 #   to save memory on the small playground control plane node.
 apiVersion: kubevirt.io/v1

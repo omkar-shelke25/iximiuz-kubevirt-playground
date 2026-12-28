@@ -6,7 +6,18 @@ on:
     paths:
       - "300-rootfs-kubevirt/**"
       - ".github/workflows/build-rootfs.yml"
+  # Pull requests build the images without publishing them.
+  pull_request:
+    paths:
+      - "300-rootfs-kubevirt/**"
+      - ".github/workflows/build-rootfs.yml"
   workflow_dispatch:
+
+# A newer push to a pull request replaces its running build. Runs on main are
+# never cancelled, so the three published images stay in step.
+concurrency:
+  group: build-rootfs-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -14,10 +25,10 @@ permissions:
 
 env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/kubevirt-playground
-  KUBEVIRT_VERSION: v1.9.1
-  CDI_VERSION: v1.66.1
+  KUBEVIRT_VERSION: v1.10.0
+  CDI_VERSION: v1.67.0
   KUBEVIRT_MANAGER_VERSION: 1.5.4
-  PACKER_VERSION: 1.16.2
+  PACKER_VERSION: 1.16.3
 
 jobs:
   build:
@@ -34,11 +45,27 @@ jobs:
         uses: docker/setup-buildx-action@v4
 
       - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The playground pulls the <target> and <target>-<version> tags, so only
+      # main may move them. Other branches publish a <target>-sha-<commit> tag.
+      - name: Choose image tags
+        id: tags
+        run: |
+          {
+            echo "tags<<EOF"
+            echo "${IMAGE}:${{ matrix.target }}-sha-${GITHUB_SHA}"
+            if [ "${GITHUB_REF}" = "refs/heads/main" ]; then
+              echo "${IMAGE}:${{ matrix.target }}"
+              echo "${IMAGE}:${{ matrix.target }}-${KUBEVIRT_VERSION}"
+            fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Build and push ${{ matrix.target }}
         uses: docker/build-push-action@v7
@@ -46,7 +73,7 @@ jobs:
           context: 300-rootfs-kubevirt
           target: ${{ matrix.target }}
           platforms: linux/amd64
-          push: true
+          push: ${{ github.event_name != 'pull_request' }}
           build-args: |
             KUBEVIRT_VERSION=${{ env.KUBEVIRT_VERSION }}
             CDI_VERSION=${{ env.CDI_VERSION }}
@@ -54,9 +81,8 @@ jobs:
             PACKER_VERSION=${{ env.PACKER_VERSION }}
           secrets: |
             github_token=${{ secrets.GITHUB_TOKEN }}
-          tags: |
-            ${{ env.IMAGE }}:${{ matrix.target }}
-            ${{ env.IMAGE }}:${{ matrix.target }}-${{ env.KUBEVIRT_VERSION }}
-            ${{ env.IMAGE }}:${{ matrix.target }}-sha-${{ github.sha }}
-          cache-from: type=gha,scope=${{ matrix.target }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.target }}
+          tags: ${{ steps.tags.outputs.tags }}
+          # The cache lives inside the published image. Uploading a separate
+          # full cache took longer than building without one.
+          cache-from: type=registry,ref=${{ env.IMAGE }}:${{ matrix.target }}
+          cache-to: type=inline
